@@ -4,8 +4,16 @@ using ABitmap=Android.Graphics.Bitmap;
 using AColor=Android.Graphics.Color;
 namespace PdfYar.Pages;
 public sealed class ReaderPage:ContentPage {
- string path; int page,count; bool busy; byte[]? preview; readonly Image image=new(){Aspect=Aspect.Fill};readonly GraphicsView ink=new();readonly InkModel model=new();readonly Label indicator=new(){HorizontalTextAlignment=TextAlignment.Center};readonly Grid paper=new(){HorizontalOptions=LayoutOptions.Center};readonly string pref;
- public ReaderPage(string path){this.path=path;pref="last_"+Convert.ToHexString(Fingerprint(path));count=PdfTools.Count(path);page=Math.Clamp(Preferences.Default.Get(pref,0),0,count-1);Title="مطالعه و ویرایش";ink.Drawable=model;ink.StartInteraction+=(_,e)=>{if(e.Touches.Length>0){model.Start(e.Touches[0],ink.Width,ink.Height);ink.Invalidate();}};ink.DragInteraction+=(_,e)=>{if(e.Touches.Length>0){model.Add(e.Touches[0],ink.Width,ink.Height);ink.Invalidate();}};ink.EndInteraction+=(_,_)=>model.End();paper.Children.Add(image);paper.Children.Add(ink);paper.SizeChanged+=(_,_)=>ink.Invalidate();var buttons=new FlexLayout{Wrap=Microsoft.Maui.Layouts.FlexWrap.Wrap,JustifyContent=Microsoft.Maui.Layouts.FlexJustify.Center};void Button(string t,Func<Task> a){var b=new Button{Text=t,Margin=3};b.Clicked+=async(_,_)=>await Run(a);buttons.Children.Add(b);}Button("قبلی",()=>Move(-1));Button("بعدی",()=>Move(1));Button("امضا / قلم",()=>{model.Highlight=false;return Task.CompletedTask;});Button("هایلایت",()=>{model.Highlight=true;return Task.CompletedTask;});Button("پاک کردن قلم",()=>{model.Clear();ink.Invalidate();return Task.CompletedTask;});Button("متن / یادداشت",AddText);Button("ذخیره قلم",SaveInk);Button("اشتراک",()=>Files.Share(path));Button("بزرگ‌نمایی",()=>{paper.WidthRequest*=1.25;paper.HeightRequest*=1.25;return Task.CompletedTask;});Button("کوچک‌نمایی",()=>{paper.WidthRequest/=1.25;paper.HeightRequest/=1.25;return Task.CompletedTask;});var main=new Grid{RowDefinitions={new RowDefinition{Height=GridLength.Auto},new RowDefinition{Height=GridLength.Auto},new RowDefinition{Height=GridLength.Star}}};main.Add(buttons,0,0);main.Add(indicator,0,1);main.Add(new ScrollView{Orientation=ScrollOrientation.Both,Content=paper},0,2);Content=main;Loaded+=async(_,_)=>await Run(Load);}
+ string path; int page,count; bool busy; byte[]? preview; readonly Image image=new(){Aspect=Aspect.Fill};readonly GraphicsView ink=new(){InputTransparent=true};readonly ScrollView scroller=new(){Orientation=ScrollOrientation.Both};bool drawing;readonly InkModel model=new();readonly Label indicator=new(){HorizontalTextAlignment=TextAlignment.Center};readonly Grid paper=new(){HorizontalOptions=LayoutOptions.Center};readonly string pref;
+ public ReaderPage(string path){this.path=path;pref="last_"+Convert.ToHexString(Fingerprint(path));count=PdfTools.Count(path);page=Math.Clamp(Preferences.Default.Get(pref,0),0,count-1);Title="مطالعه و ویرایش";ink.Drawable=model;ink.StartInteraction+=(_,e)=>{if(e.Touches.Length>0){model.Start(e.Touches[0],ink.Width,ink.Height);ink.Invalidate();}};ink.DragInteraction+=(_,e)=>{if(e.Touches.Length>0){model.Add(e.Touches[0],ink.Width,ink.Height);ink.Invalidate();}};ink.EndInteraction+=(_,_)=>model.End();ink.CancelInteraction+=(_,_)=>model.End();paper.Children.Add(image);paper.Children.Add(ink);paper.SizeChanged+=(_,_)=>ink.Invalidate();var actions=new Dictionary<string,Func<Task>>();
+ void Button(string t,Func<Task> a)=>actions.Add(t,a);
+ Button("قبلی",()=>Move(-1));Button("بعدی",()=>Move(1));Button("حالت مطالعه / اسکرول",()=>{SetDrawing(false);return Task.CompletedTask;});Button("امضا / قلم",()=>{model.Highlight=false;SetDrawing(true);return Task.CompletedTask;});Button("هایلایت",()=>{model.Highlight=true;SetDrawing(true);return Task.CompletedTask;});Button("پاک کردن قلم",()=>{model.Clear();ink.Invalidate();return Task.CompletedTask;});Button("متن / یادداشت",AddText);Button("ذخیره قلم",SaveInk);Button("اشتراک",()=>Files.Share(path));Button("بزرگ‌نمایی",()=>{paper.WidthRequest*=1.25;paper.HeightRequest*=1.25;return Task.CompletedTask;});Button("کوچک‌نمایی",()=>{paper.WidthRequest/=1.25;paper.HeightRequest/=1.25;return Task.CompletedTask;});var main=new Grid{RowDefinitions={new RowDefinition{Height=GridLength.Auto},new RowDefinition{Height=GridLength.Star}}};
+ main.Add(indicator,0,0);scroller.Content=paper;main.Add(scroller,0,1);ink.HandlerChanged+=(_,_)=>ApplyDrawingMode();
+ var tools=new FloatingTools(actions,Run);main.Add(tools,0,1);tools.ZIndex=10;
+ Content=main;Loaded+=async(_,_)=>await Run(Load);}
+ void SetDrawing(bool enabled){drawing=enabled;model.End();if(!enabled && ink.Handler?.PlatformView is Android.Views.View v)v.Parent?.RequestDisallowInterceptTouchEvent(false);ink.InputTransparent=!enabled;scroller.Orientation=enabled?ScrollOrientation.Neither:ScrollOrientation.Both;ApplyDrawingMode();}
+ void ApplyDrawingMode(){if(ink.Handler?.PlatformView is Android.Views.View v){v.Touch-=KeepTouch;if(drawing)v.Touch+=KeepTouch;}}
+ void KeepTouch(object? sender,Android.Views.View.TouchEventArgs e){if(sender is Android.Views.View v && e.Event is not null){var action=e.Event.ActionMasked;if(action==Android.Views.MotionEventActions.Down || action==Android.Views.MotionEventActions.Move)v.Parent?.RequestDisallowInterceptTouchEvent(true);else if(action==Android.Views.MotionEventActions.Up || action==Android.Views.MotionEventActions.Cancel)v.Parent?.RequestDisallowInterceptTouchEvent(false);}e.Handled=false;}
  static byte[] Fingerprint(string path){using var s=File.OpenRead(path);return System.Security.Cryptography.SHA256.HashData(s);}
  async Task Run(Func<Task> a){if(busy)return;busy=true;try{await a();}catch(Exception e){await DisplayAlertAsync("خطا",e.Message,"باشه");}finally{busy=false;}}
  async Task Load(){preview=await Task.Run(()=>PdfTools.Preview(path,page));using var b=Android.Graphics.BitmapFactory.DecodeByteArray(preview,0,preview.Length)!;var width=Math.Max(240,Width>0?Width-20:320);paper.WidthRequest=width;paper.HeightRequest=width*b.Height/b.Width;var data=preview;image.Source=ImageSource.FromStream(()=>new MemoryStream(data));indicator.Text=$"صفحه {page+1} از {count}";Preferences.Default.Set(pref,page);model.Clear();ink.Invalidate();}
@@ -16,3 +24,64 @@ public sealed class ReaderPage:ContentPage {
 }
 sealed class InkModel:IDrawable {readonly List<(List<PointF> points,bool highlight)> strokes=new();bool active;public bool Highlight{get;set;}public bool HasInk=>strokes.Count>0;public void Start(PointF p,double w,double h){if(w<=0||h<=0)return;strokes.Add((new(){Normalize(p,w,h)},Highlight));active=true;}public void Add(PointF p,double w,double h){if(active&&w>0&&h>0)strokes[^1].points.Add(Normalize(p,w,h));}static PointF Normalize(PointF p,double w,double h)=>new((float)Math.Clamp(p.X/w,0,1),(float)Math.Clamp(p.Y/h,0,1));public void End()=>active=false;public void Clear(){strokes.Clear();active=false;}public void Draw(ICanvas canvas,RectF r){foreach(var (pts,hi) in strokes){canvas.StrokeColor=hi?Colors.Gold.WithAlpha(.45f):Colors.DarkBlue;canvas.StrokeSize=hi?12:2.5f;for(int i=1;i<pts.Count;i++)canvas.DrawLine(pts[i-1].X*r.Width,pts[i-1].Y*r.Height,pts[i].X*r.Width,pts[i].Y*r.Height);}}
  public byte[] Export(int w,int h){using var b=ABitmap.CreateBitmap(w,h,ABitmap.Config.Argb8888!)!;using var c=new Android.Graphics.Canvas(b);foreach(var (pts,hi) in strokes){using var paint=new Android.Graphics.Paint(Android.Graphics.PaintFlags.AntiAlias){Color=hi?AColor.Argb(90,255,210,0):AColor.Rgb(15,45,120),StrokeWidth=hi?w*.035f:w*.007f,StrokeCap=Android.Graphics.Paint.Cap.Round};for(int i=1;i<pts.Count;i++)c.DrawLine(pts[i-1].X*w,pts[i-1].Y*h,pts[i].X*w,pts[i].Y*h,paint);}using var m=new MemoryStream();b.Compress(ABitmap.CompressFormat.Png!,100,m);return m.ToArray();}}
+
+// Floating overlay: only the toolbar itself intercepts touches, not the PDF around it.
+sealed class FloatingTools : ContentView {
+ readonly Border panel; readonly Grid buttons; readonly Label tip; readonly ToolIcon toggle;
+ readonly VerticalStackLayout stack; readonly Dictionary<string,ToolIcon> icons=new();
+ readonly Func<Func<Task>,Task> run; readonly Dictionary<string,Func<Task>> actions;
+ bool collapsed; double x=8,y=8,startX,startY; int tipVersion;
+ public FloatingTools(Dictionary<string,Func<Task>> actions,Func<Func<Task>,Task> run){
+  this.actions=actions;this.run=run; FlowDirection=FlowDirection.LeftToRight;
+  HorizontalOptions=LayoutOptions.Start;VerticalOptions=LayoutOptions.Start;
+  var grip=new ToolIcon("grip","جابه‌جایی نوار ابزار");toggle=new ToolIcon("minus","جمع کردن نوار ابزار");
+  toggle.Tapped=()=>{collapsed=!collapsed;buttons.IsVisible=!collapsed;toggle.Kind=collapsed?"plus":"minus";toggle.Hint=collapsed?"باز کردن نوار ابزار":"جمع کردن نوار ابزار";toggle.InvalidateIcon();HideTip();Dispatcher.Dispatch(Clamp);};
+  var header=new HorizontalStackLayout{Spacing=2,Children={grip,toggle}};
+  buttons=new Grid{ColumnSpacing=2,RowSpacing=2,ColumnDefinitions={new ColumnDefinition{Width=GridLength.Auto},new ColumnDefinition{Width=GridLength.Auto}}};
+  var kinds=new[]{"left","right","hand","pen","highlight","eraser","text","save","share","zoomIn","zoomOut"};
+  int i=0;foreach(var action in actions){var name=action.Key;var button=new ToolIcon(kinds[i],name);icons[name]=button;button.Tapped=async()=>{HideTip();await run(action.Value);if(name is "حالت مطالعه / اسکرول" or "امضا / قلم" or "هایلایت"){foreach(var k in icons.Values)k.Selected=false;button.Selected=true;}};button.Held=()=>ShowTip(name);if(i%2==0)buttons.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});buttons.Add(button,i%2,i/2);i++;}
+  toggle.Held=()=>ShowTip(toggle.Hint);grip.Held=()=>ShowTip(grip.Hint);
+  tip=new Label{IsVisible=false,FontSize=11,TextColor=Colors.White,BackgroundColor=Color.FromArgb("#173D48"),Padding=new Thickness(4),HorizontalTextAlignment=TextAlignment.Center,FlowDirection=FlowDirection.RightToLeft,LineBreakMode=LineBreakMode.WordWrap,WidthRequest=86,InputTransparent=true};
+  stack=new VerticalStackLayout{Spacing=2,Children={header,buttons,tip}};
+  panel=new Border{Content=stack,Padding=4,BackgroundColor=Color.FromArgb("#F8FAFC"),Stroke=Color.FromArgb("#CBD5E1"),StrokeThickness=1,StrokeShape=new Microsoft.Maui.Controls.Shapes.RoundRectangle{CornerRadius=new CornerRadius(12)}};Content=panel;
+  icons["حالت مطالعه / اسکرول"].Selected=true;
+  var pan=new PanGestureRecognizer();pan.PanUpdated+=(_,e)=>{switch(e.StatusType){case GestureStatus.Started:startX=x;startY=y;HideTip();break;case GestureStatus.Running:x=startX+e.TotalX;y=startY+e.TotalY;Clamp();break;case GestureStatus.Completed:case GestureStatus.Canceled:Clamp();break;}};grip.GestureRecognizers.Add(pan);
+  Loaded+=(_,_)=>{if(Parent is VisualElement host)host.SizeChanged+=HostSizeChanged;Clamp();};Unloaded+=(_,_)=>{if(Parent is VisualElement host)host.SizeChanged-=HostSizeChanged;};SizeChanged+=(_,_)=>Clamp();TranslationX=x;TranslationY=y;
+ }
+ void HostSizeChanged(object? s,EventArgs e)=>Clamp();
+ void Clamp(){if(Parent is VisualElement host){x=Math.Clamp(x,0,Math.Max(0,host.Width-Width));var available=host is Grid g && g.RowDefinitions.Count>1?g.RowDefinitions[1].Height.IsStar?host.Height-(g.Children.OfType<Label>().FirstOrDefault()?.Height??0):host.Height:host.Height;y=Math.Clamp(y,0,Math.Max(0,available-Height));}TranslationX=x;TranslationY=y;}
+ void HideTip(){tipVersion++;tip.IsVisible=false;}
+ async void ShowTip(string value){var version=++tipVersion;tip.Text=value;tip.IsVisible=true;await Task.Delay(1800);if(version==tipVersion)HideTip();}
+}
+sealed class ToolIcon : ContentView {
+ readonly GraphicsView graphic; readonly IconDrawing drawing; bool selected;
+ public string Kind{get=>drawing.Kind;set=>drawing.Kind=value;}
+ public string Hint{get;set;} public Action? Tapped,Held;
+ public bool Selected{get=>selected;set{selected=value;BackgroundColor=value?Color.FromArgb("#C5E8DF"):Colors.Transparent;}}
+ public ToolIcon(string kind,string hint){Hint=hint;WidthRequest=44;HeightRequest=44;drawing=new IconDrawing{Kind=kind};graphic=new GraphicsView{Drawable=drawing,InputTransparent=true};Content=graphic;SemanticProperties.SetDescription(this,hint);
+ HandlerChanged+=(_,_)=>{if(Handler?.PlatformView is Android.Views.View v && kind!="grip"){v.Clickable=true;v.LongClickable=true;v.Click-=Click;v.LongClick-=LongClick;v.Click+=Click;v.LongClick+=LongClick;}};
+ HandlerChanging+=(_,e)=>{if(e.OldHandler?.PlatformView is Android.Views.View v){v.Click-=Click;v.LongClick-=LongClick;}};
+ }
+ void Click(object? s,EventArgs e)=>Tapped?.Invoke();
+ void LongClick(object? s,Android.Views.View.LongClickEventArgs e){e.Handled=true;Held?.Invoke();}
+ public void InvalidateIcon(){SemanticProperties.SetDescription(this,Hint);graphic.Invalidate();}
+}
+sealed class IconDrawing:IDrawable {
+ public string Kind="";
+ public void Draw(ICanvas c,RectF r){c.SaveState();c.Translate((r.Width-24)/2,(r.Height-24)/2);c.StrokeColor=Color.FromArgb("#173D48");c.FillColor=Color.FromArgb("#173D48");c.StrokeSize=1.8f;c.StrokeLineCap=LineCap.Round;c.StrokeLineJoin=LineJoin.Round;
+ void L(float x,float y,float a,float b)=>c.DrawLine(x,y,a,b);
+ void P(params float[] v){for(int i=2;i<v.Length;i+=2)L(v[i-2],v[i-1],v[i],v[i+1]);}
+ switch(Kind){
+ case "grip":for(int i=0;i<3;i++){c.FillCircle(9,6+i*6,1.5f);c.FillCircle(15,6+i*6,1.5f);}break;
+ case "minus":L(5,12,19,12);break;case "plus":L(5,12,19,12);L(12,5,12,19);break;
+ case "left":P(15,5,8,12,15,19);break;case "right":P(9,5,16,12,9,19);break;
+ case "hand":P(7,12,7,6,9,4,11,6,11,11,11,3,13,2,15,4,15,11,15,6,17,5,19,7,19,15,16,21,9,21,4,14,5,12,7,12);break;
+ case "pen":P(4,20,6,14,17,3,21,7,10,18,4,20);L(14,6,18,10);break;
+ case "highlight":P(4,15,15,4,20,9,9,20,4,15);L(4,20,2,22);L(4,22,20,22);break;
+ case "eraser":P(3,14,13,4,21,12,12,21,10,21,3,14);L(8,9,16,17);L(12,21,22,21);break;
+ case "text":L(4,5,20,5);L(12,5,12,20);L(8,20,16,20);break;
+ case "save":P(4,3,17,3,21,7,21,21,3,21,3,3,4,3);c.DrawRectangle(7,3,9,6);c.DrawRectangle(7,14,10,7);break;
+ case "share":L(6,12,18,5);L(6,12,18,19);c.FillCircle(5,12,3);c.FillCircle(19,4,3);c.FillCircle(19,20,3);break;
+ case "zoomIn":case "zoomOut":c.DrawCircle(10,10,7);L(15,15,21,21);L(6,10,14,10);if(Kind=="zoomIn")L(10,6,10,14);break;
+ }c.RestoreState();}
+}
