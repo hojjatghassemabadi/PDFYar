@@ -47,3 +47,10 @@
 
 ### زوم دو انگشتی
 با دو انگشت روی خود سند زوم کنید (۰٫۷۵ تا ۵ برابر). نوار ابزار ثابت می‌ماند. حرکت دو انگشتی در حالت قلم نیز از رسم جدا می‌شود. زوم فعلاً حول نقطه لمس قفل نمی‌شود. تغییرات در ReaderPage.cs و MainActivity.cs هستند. کامپایل و تست دستگاه انجام نشده است.
+
+## Modern UI update
+- Home: RTL cards, icon grid, actual file history, navigation shortcuts; existing PDF actions retained.
+- Native Android splash uses centered logo; a short MAUI splash then shows full artwork (aspect-fit to avoid cropping).
+- StoreAssets/bazaar-icon-512.png: 512×512 listing artwork; verify current Bazaar upload requirements before publication.
+- Recent files refer to local cache copies and can disappear if Android clears cache. Settings clears history, not files.
+- No build/device test was possible in the authoring environment. No new NuGet dependencies.
