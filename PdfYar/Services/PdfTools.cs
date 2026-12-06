@@ -57,6 +57,11 @@ public static class PdfTools {
   var family=n.Contains("courier")||n.Contains("mono")?"monospace":n.Contains("times")||n.Contains("serif")&&!n.Contains("sans")||n.Contains("garamond")||n.Contains("georgia")?"serif":"sans-serif";
   return new(text,new(family,(float)Math.Clamp(double.IsFinite(key.Size)&&key.Size>0?key.Size:12,1,300),key.Color,bold,italic),name,groups.Count>1,bounds);
  }
+ public static Microsoft.Maui.Graphics.RectF? WordAt(string path,int index,float x,float y){
+  using var doc=Pig.Open(path);var p=doc.GetPage(index+1);double w=p.Width,h=p.Height;
+  var candidates=p.GetWords().Select(word=>word.BoundingBox).Where(q=>q.Width>0&&q.Height>0).Select(q=>new Microsoft.Maui.Graphics.RectF((float)(q.Left/w),(float)(1-q.Top/h),(float)(q.Width/w),(float)(q.Height/h))).Where(q=>x>=q.Left&&x<=q.Right&&y>=q.Top&&y<=q.Bottom).OrderBy(q=>q.Width*q.Height).ToList();
+  return candidates.Count==0?null:candidates[0];
+ }
  public static string SelectedText(string path,int index,float x,float y,float width,float height)=>ReadSelectedFormat(path,index,x,y,width,height).Text;
  public sealed class TextHeightException : InvalidOperationException {
   public float RequiredHeightNormalized { get; }
@@ -87,10 +92,12 @@ public static class PdfTools {
   using var source=BitmapFactory.DecodeByteArray(original,0,original.Length)??throw new InvalidOperationException("تصویر نامعتبر است.");
   using var bitmap=source.Copy(Bitmap.Config.Argb8888!,true)!;using var canvas=new Canvas(bitmap);
   float l=Math.Clamp(x,0,1)*bitmap.Width,t=Math.Clamp(y,0,1)*bitmap.Height,r=Math.Clamp(x+width,0,1)*bitmap.Width,b=Math.Clamp(y+height,0,1)*bitmap.Height;
+  if(width>0&&height>0){
   int eraseLeft=Math.Clamp((int)Math.Floor(l),0,bitmap.Width-1),eraseTop=Math.Clamp((int)Math.Floor(t),0,bitmap.Height-1);
   int eraseRight=Math.Clamp((int)Math.Ceiling(r),eraseLeft+1,bitmap.Width),eraseBottom=Math.Clamp((int)Math.Ceiling(b),eraseTop+1,bitmap.Height);
   using var background=new Paint{Color=SampleBackground(source,eraseLeft,eraseTop,eraseRight,eraseBottom)};
   canvas.DrawRect(eraseLeft,eraseTop,eraseRight,eraseBottom,background);
+  }
   if(destination is { } d){l=d.X*bitmap.Width;t=d.Y*bitmap.Height;r=(d.X+d.Width)*bitmap.Width;b=(d.Y+d.Height)*bitmap.Height;}
   if(!string.IsNullOrWhiteSpace(replacement)){
    int available=Math.Max(1,(int)Math.Floor(r-l));var face=style.Bold?(style.Italic?TypefaceStyle.BoldItalic:TypefaceStyle.Bold):(style.Italic?TypefaceStyle.Italic:TypefaceStyle.Normal);
