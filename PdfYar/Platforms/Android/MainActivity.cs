@@ -5,6 +5,7 @@ namespace PdfYar;
 public class MainActivity : MauiAppCompatActivity {
  internal Func<Android.Views.MotionEvent,bool>? PdfTouch {get;set;}
  bool consumingPinch;
+ protected override void OnActivityResult(int requestCode,Result resultCode,Android.Content.Intent? data){base.OnActivityResult(requestCode,resultCode,data);Services.BazaarBilling.ActivityResult(requestCode,resultCode,data); }
  public override bool DispatchTouchEvent(Android.Views.MotionEvent? ev){
   if(ev==null)return base.DispatchTouchEvent(ev);
   var action=ev.ActionMasked;

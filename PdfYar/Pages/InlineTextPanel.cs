@@ -5,7 +5,7 @@ namespace PdfYar.Pages;
 sealed class InlineTextPanel : ContentView {
  readonly byte[] original; readonly int pw,ph; readonly RectF source; RectF target;
  readonly Editor text; readonly Picker font; readonly Entry size; readonly Switch bold,italic; readonly Button apply,colorButton; readonly Label status;
- readonly PdfTools.SelectedFormat? initial; string color; int revision; bool stopped; byte[]? rendered;
+ readonly Button upgrade; readonly PdfTools.SelectedFormat? initial; string color; int revision; bool stopped; byte[]? rendered;
  public event Action<byte[],RectF>? PreviewChanged; public event Action<byte[]>? Accepted; public event Action? Cancelled; public event Action? PositionRequested;
  static readonly Color Ink=Color.FromArgb("#203833"), Accent=Color.FromArgb("#007E70");
  public InlineTextPanel(byte[] original,int pw,int ph,RectF source,PdfTools.SelectedFormat? initial,RectF? destination=null){
@@ -16,17 +16,19 @@ sealed class InlineTextPanel : ContentView {
   size=new Entry{Text=style.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),Keyboard=Keyboard.Numeric,WidthRequest=65,TextColor=Ink,BackgroundColor=Colors.White};
   bold=new Switch{IsToggled=style.Bold,OnColor=Accent};italic=new Switch{IsToggled=style.Italic,OnColor=Accent};
   colorButton=Make("رنگ",async()=>{var palette=new ColorPalettePage(color);await Navigation.PushModalAsync(palette);var value=await palette.Result;if(value!=null&&!stopped){color=value;UpdateColor();Refresh();}});UpdateColor();
-  apply=Make("تأیید و ذخیره",()=>{if(rendered!=null){apply.IsEnabled=false;Accepted?.Invoke(rendered);}return Task.CompletedTask;});apply.BackgroundColor=Accent;apply.TextColor=Colors.White;apply.IsEnabled=false;
+  apply=Make("اعمال موقت تغییرات",()=>{if(rendered!=null){apply.IsEnabled=false;Accepted?.Invoke(rendered);}return Task.CompletedTask;});apply.BackgroundColor=Accent;apply.TextColor=Colors.White;apply.IsEnabled=false;
   status=new Label{TextColor=Ink,FontSize=11};
   var styles=new Grid{ColumnDefinitions={new ColumnDefinition{Width=GridLength.Star},new ColumnDefinition{Width=GridLength.Auto},new ColumnDefinition{Width=GridLength.Auto}}};styles.Add(font,0,0);styles.Add(size,1,0);styles.Add(colorButton,2,0);
   var toggles=new HorizontalStackLayout{Spacing=4,Children={new Label{Text="ضخیم",TextColor=Ink,VerticalOptions=LayoutOptions.Center},bold,new Label{Text="مورب",TextColor=Ink,VerticalOptions=LayoutOptions.Center},italic,Make("حذف",()=>{text.Text="";return Task.CompletedTask;})}};
   var position=Make("انتخاب محل متن روی PDF",()=>{text.Unfocus();size.Unfocus();PositionRequested?.Invoke();return Task.CompletedTask;});position.BackgroundColor=Accent;position.TextColor=Colors.White;
   var movement=new HorizontalStackLayout{Spacing=2};foreach(var v in new[]{("←",-2,0), ("→",2,0),("↑",0,-2),("↓",0,2)})movement.Children.Add(Make(v.Item1,()=>{Move((float)v.Item2/pw,(float)v.Item3/ph);return Task.CompletedTask;}));movement.Children.Add(Make("عرض +",()=>{target=new RectF(target.X,target.Y,Math.Min(1-target.X,target.Width+8f/pw),target.Height);Refresh();return Task.CompletedTask;}));
   var footer=new Grid{ColumnDefinitions={new ColumnDefinition{Width=GridLength.Star},new ColumnDefinition{Width=GridLength.Star}}};footer.Add(apply,0,0);footer.Add(Make("انصراف",()=>{Cancelled?.Invoke();return Task.CompletedTask;}),1,0);
-  var controls=new VerticalStackLayout{Spacing=3,Children={position,text,styles,toggles,new ScrollView{Orientation=ScrollOrientation.Horizontal,Content=movement},status}};
+  upgrade=Make("🔒 ذخیره و اشتراک فقط در نسخه PRO",async()=>await Navigation.PushAsync(new ProPage()));
+  var controls=new VerticalStackLayout{Spacing=3,Children={position,text,upgrade,styles,toggles,new ScrollView{Orientation=ScrollOrientation.Horizontal,Content=movement},status}};
   Content=new VerticalStackLayout{Padding=new Thickness(8,4),Spacing=2,Children={new ScrollView{MaximumHeightRequest=220,Content=controls},footer}};
-  text.TextChanged+=(_,_)=>Refresh();font.SelectedIndexChanged+=(_,_)=>Refresh();size.TextChanged+=(_,_)=>Refresh();bold.Toggled+=(_,_)=>Refresh();italic.Toggled+=(_,_)=>Refresh();
+  RefreshAccess();text.TextChanged+=(_,_)=>Refresh();font.SelectedIndexChanged+=(_,_)=>Refresh();size.TextChanged+=(_,_)=>Refresh();bold.Toggled+=(_,_)=>Refresh();italic.Toggled+=(_,_)=>Refresh();
  }
+ public void RefreshAccess(){bool pro=BazaarBilling.IsPro;font.IsEnabled=true;size.IsEnabled=true;bold.IsEnabled=true;italic.IsEnabled=true;colorButton.IsEnabled=true;upgrade.IsVisible=!pro;}
  Button Make(string label,Func<Task> action){var b=new Button{Text=label,FontSize=12,Padding=new Thickness(8,3),MinimumHeightRequest=36,TextColor=Accent,BackgroundColor=Colors.White};b.Clicked+=async(_,_)=>await action();return b;}
  void UpdateColor(){var c=Color.FromArgb(color);colorButton.BackgroundColor=c;colorButton.TextColor=c.Red*.299+c.Green*.587+c.Blue*.114>.55?Colors.Black:Colors.White;}
  void Move(float dx,float dy){target=new RectF(Math.Clamp(target.X+dx,0,Math.Max(0,1-target.Width)),Math.Clamp(target.Y+dy,0,Math.Max(0,1-target.Height)),target.Width,target.Height);Refresh();}

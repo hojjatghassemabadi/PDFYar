@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <Store Condition="'$(Store)' == ''">Bazaar</Store>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Store)' == 'Bazaar'">
+    <AndroidManifestPlaceholders>$(AndroidManifestPlaceholders);billingPackage=com.farsitel.bazaar;billingAction=ir.cafebazaar.pardakht.InAppBillingService.BIND;billingPermission=com.farsitel.bazaar.permission.PAY_THROUGH_BAZAAR</AndroidManifestPlaceholders>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Store)' == 'Myket'">
+    <DefineConstants>$(DefineConstants);STORE_MYKET</DefineConstants>
+    <AndroidManifestPlaceholders>$(AndroidManifestPlaceholders);billingPackage=ir.mservices.market;billingAction=ir.mservices.market.InAppBillingService.BIND;billingPermission=ir.mservices.market.BILLING</AndroidManifestPlaceholders>
+  </PropertyGroup>
+  <Target Name="ValidatePdfYarStore" BeforeTargets="PrepareForBuild" Condition="'$(Store)' != 'Bazaar' And '$(Store)' != 'Myket'">
+    <Error Text="Store must be Bazaar or Myket." />
+  </Target>
+</Project>
